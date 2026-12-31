@@ -18,7 +18,7 @@ El paquete separado no reemplaza ni desinstala la app original. Sus preferencias
 - `input/Bluetti_Control_Center_v3.4.0.apk`: APK base proporcionado.
 - `scripts/patch.py`: parche y verificaciones estáticas de estructura.
 - `build.sh`: descarga Apktool 2.11.1 y Android Build Tools si faltan; recompila y alinea. Por omisión firma con un keystore local; `BUILD_UNSIGNED=1` deja el artefacto sin firma para CI.
-- `.github/workflows/build.yml`: compilación manual y por etiqueta; entrega un APK alineado sin firma como artefacto.
+- `.github/workflows/build.yml`: compilación manual y por etiqueta; al etiquetar una versión publica el APK alineado sin firma como asset del Release privado.
 - `docs/mapa-reingenieria-3.4.0.md`: mapa estático del APK original.
 
 ## Compilación y firma
@@ -33,7 +33,7 @@ export ANDROID_KEYSTORE_PASSWORD='…'
 ./build.sh
 ```
 
-El APK firmado se escribe en `dist/BluettiControlCenter-3.4.1-perpetua.apk`. Para compilar en GitHub Actions sin firmar, el artefacto descargable es `BluettiControlCenter-3.4.1-perpetua-aligned.apk`; después se firma con `apksigner` y un keystore privado propio. El repositorio no contiene ni almacena claves de firma.
+El APK firmado se escribe en `dist/BluettiControlCenter-3.4.1-perpetua.apk`. El Release de CI contiene `BluettiControlCenter-3.4.1-perpetua-aligned.apk`, alineado y sin firma; se debe firmar con `apksigner` y un keystore privado antes de instalar. El repositorio no contiene ni almacena claves de firma.
 
 ## Nota de distribución
 
