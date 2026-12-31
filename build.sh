@@ -41,26 +41,37 @@ fi
 
 python3 "$ROOT/scripts/patch.py" --input "$INPUT_APK" --work "$WORK" --apktool "$APKTOOL_JAR" --aapt "$AAPT2" --output "$UNSIGNED"
 
+if command -v zipalign >/dev/null 2>&1; then
+  ZIPALIGN="$(command -v zipalign)"
+elif [[ -x "$BT_ROOT/zipalign" ]]; then
+  ZIPALIGN="$BT_ROOT/zipalign"
+else
+  echo "No se encontró zipalign." >&2
+  exit 3
+fi
+"$ZIPALIGN" -f -p 4 "$UNSIGNED" "$ALIGNED"
+rm -f "$UNSIGNED"
+
+if [[ "${BUILD_UNSIGNED:-0}" == "1" ]]; then
+  echo "APK alineado y sin firma (listo para firmar): $ALIGNED"
+  exit 0
+fi
 if [[ -z "${ANDROID_KEYSTORE:-}" || -z "${ANDROID_KEY_ALIAS:-}" || -z "${ANDROID_KEYSTORE_PASSWORD:-}" ]]; then
-  echo "Falta firma: configura ANDROID_KEYSTORE, ANDROID_KEY_ALIAS y ANDROID_KEYSTORE_PASSWORD." >&2
+  echo "Falta firma: configura ANDROID_KEYSTORE, ANDROID_KEY_ALIAS y ANDROID_KEYSTORE_PASSWORD, o usa BUILD_UNSIGNED=1." >&2
   exit 2
 fi
 ANDROID_KEY_PASSWORD="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
-if command -v apksigner >/dev/null 2>&1 && command -v zipalign >/dev/null 2>&1; then
+if command -v apksigner >/dev/null 2>&1; then
   APKSIGNER="$(command -v apksigner)"
-  ZIPALIGN="$(command -v zipalign)"
-elif [[ -x "$BT_ROOT/apksigner" && -x "$BT_ROOT/zipalign" ]]; then
+elif [[ -x "$BT_ROOT/apksigner" ]]; then
   APKSIGNER="$BT_ROOT/apksigner"
-  ZIPALIGN="$BT_ROOT/zipalign"
 else
-  echo "No se encontraron apksigner/zipalign. Ejecuta con el Build Tools oficial descargado." >&2
+  echo "No se encontró apksigner." >&2
   exit 3
 fi
-
-"$ZIPALIGN" -f -p 4 "$UNSIGNED" "$ALIGNED"
 "$APKSIGNER" sign --ks "$ANDROID_KEYSTORE" --ks-key-alias "$ANDROID_KEY_ALIAS" \
   --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
   --out "$SIGNED" "$ALIGNED"
 "$APKSIGNER" verify --verbose --print-certs "$SIGNED"
-rm -f "$UNSIGNED" "$ALIGNED"
+rm -f "$ALIGNED"
 echo "APK firmado y verificado: $SIGNED"
