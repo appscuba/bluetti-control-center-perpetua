@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the 3.4.3 local-full-access variant with relay disabled."""
+"""Build the 3.4.4 local-full-access variant with relay disabled and BLE safeguards."""
 from __future__ import annotations
 import argparse
 import re
@@ -9,8 +9,8 @@ from pathlib import Path
 
 OLD_PACKAGE = "com.daikel.bluettielite"
 NEW_PACKAGE = "com.daikel.bluettielite.perpetua"
-VERSION_CODE = "358"
-VERSION_NAME = "3.4.3-perpetua"
+VERSION_CODE = "359"
+VERSION_NAME = "3.4.4-perpetua"
 LOCAL_STATE_HEADER = ".method public final e()Ls1/d;"
 REMOTE_STATE_HEADER = ".method public final remoteState()Ls1/d;"
 REQUIRED_NETWORK_PERMISSIONS = (
@@ -190,6 +190,283 @@ def patch_relay_modes(decoded: Path) -> None:
     )
 
 
+def patch_ble_defense(decoded: Path) -> None:
+    h = decoded / "smali/v1/H.smali"
+    replace_exact(
+        h,
+        '''    invoke-static {p2, v7}, Lq2/a;->x(Landroid/content/Context;Ljava/lang/String;)I
+
+    move-result v7
+
+    if-nez v7, :cond_4''',
+        '''    invoke-static {p2, v7}, Lv1/H;->hasBluetoothPermissionSafely(Landroid/content/Context;Ljava/lang/String;)Z
+
+    move-result v7
+
+    if-nez v7, :cond_4''',
+    )
+    replace_exact(
+        h,
+        '''    invoke-virtual {p2}, Landroid/bluetooth/BluetoothAdapter;->isEnabled()Z
+
+    move-result v3
+
+    if-nez v3, :cond_b''',
+        '''    :try_start_ble_enabled
+    invoke-virtual {p2}, Landroid/bluetooth/BluetoothAdapter;->isEnabled()Z
+
+    move-result v3
+    :try_end_ble_enabled
+    .catch Ljava/lang/SecurityException; {:try_start_ble_enabled .. :try_end_ble_enabled} :catch_ble_enabled
+
+    goto :ble_enabled_checked
+
+    :catch_ble_enabled
+    move-exception v6
+
+    const-string v7, "BluettiControl"
+
+    const-string v4, "BluetoothAdapter.isEnabled failed"
+
+    invoke-static {v7, v4, v6}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
+
+    iget-object p1, p0, Lv1/H;->C:LA2/I;
+
+    new-instance v6, Lv1/M;
+
+    const-string v4, "No se pudo comprobar el estado de Bluetooth. Revisa el permiso Dispositivos cercanos."
+
+    invoke-direct {v6, v4}, Lv1/M;-><init>(Ljava/lang/String;)V
+
+    invoke-virtual {p1}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
+
+    invoke-virtual {p1, v2, v6}, LA2/I;->j(Ljava/lang/Object;Ljava/lang/Object;)Z
+
+    return-void
+
+    :ble_enabled_checked
+    if-nez v3, :cond_b''',
+    )
+    replace_exact(
+        h,
+        '''    invoke-virtual {v0, p1, v5, p2, v4}, Landroid/bluetooth/BluetoothDevice;->connectGatt(Landroid/content/Context;ZLandroid/bluetooth/BluetoothGattCallback;I)Landroid/bluetooth/BluetoothGatt;
+
+    move-result-object p1
+
+    iput-object p1, p0, Lv1/H;->b:Landroid/bluetooth/BluetoothGatt;
+
+    return-void''',
+        '''    :try_start_ble_connect
+    invoke-virtual {v0, p1, v5, p2, v4}, Landroid/bluetooth/BluetoothDevice;->connectGatt(Landroid/content/Context;ZLandroid/bluetooth/BluetoothGattCallback;I)Landroid/bluetooth/BluetoothGatt;
+
+    move-result-object p1
+    :try_end_ble_connect
+    .catch Ljava/lang/SecurityException; {:try_start_ble_connect .. :try_end_ble_connect} :catch_ble_connect
+    .catch Ljava/lang/IllegalStateException; {:try_start_ble_connect .. :try_end_ble_connect} :catch_ble_connect
+
+    iput-object p1, p0, Lv1/H;->b:Landroid/bluetooth/BluetoothGatt;
+
+    if-nez p1, :ble_connect_started
+
+    const-string v7, "BluettiControl"
+
+    const-string v4, "BluetoothDevice.connectGatt returned null"
+
+    invoke-static {v7, v4}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
+
+    goto :ble_connect_failure
+
+    :ble_connect_started
+    return-void
+
+    :catch_ble_connect
+    move-exception v6
+
+    const-string v7, "BluettiControl"
+
+    const-string v4, "BluetoothDevice.connectGatt failed"
+
+    invoke-static {v7, v4, v6}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
+
+    :ble_connect_failure
+    const/4 v5, 0x0
+
+    iput-object v2, p0, Lv1/H;->b:Landroid/bluetooth/BluetoothGatt;
+
+    iput-boolean v5, p0, Lv1/H;->o:Z
+
+    invoke-virtual {p0}, Lv1/H;->y()Lv1/l0;
+
+    move-result-object v7
+
+    iput-boolean v5, v7, Lv1/l0;->g:Z
+
+    iget-object p1, p0, Lv1/H;->C:LA2/I;
+
+    new-instance v6, Lv1/M;
+
+    const-string v7, "No se pudo iniciar la conexión Bluetooth. Revisa el permiso Dispositivos cercanos y vuelve a intentarlo."
+
+    invoke-direct {v6, v7}, Lv1/M;-><init>(Ljava/lang/String;)V
+
+    invoke-virtual {p1}, Ljava/lang/Object;->getClass()Ljava/lang/Class;
+
+    invoke-virtual {p1, v2, v6}, LA2/I;->j(Ljava/lang/Object;Ljava/lang/Object;)Z
+
+    return-void''',
+    )
+
+    text = h.read_text(encoding="utf-8")
+    if ".method private static final hasBluetoothPermissionSafely(" in text:
+        raise SystemExit("El helper BLE ya existe; se esperaba una decodificación limpia")
+    helper = '''
+
+.method private static final hasBluetoothPermissionSafely(Landroid/content/Context;Ljava/lang/String;)Z
+    .locals 3
+
+    :try_start_ble_permission
+    invoke-static {p0, p1}, Lq2/a;->x(Landroid/content/Context;Ljava/lang/String;)I
+
+    move-result v0
+    :try_end_ble_permission
+    .catch Ljava/lang/RuntimeException; {:try_start_ble_permission .. :try_end_ble_permission} :catch_ble_permission
+
+    if-nez v0, :ble_permission_denied
+
+    const/4 v0, 0x1
+
+    return v0
+
+    :ble_permission_denied
+    const/4 v0, 0x0
+
+    return v0
+
+    :catch_ble_permission
+    move-exception v1
+
+    const-string v0, "BluettiControl"
+
+    const-string v2, "Bluetooth permission check failed; treating as denied"
+
+    invoke-static {v0, v2, v1}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
+
+    const/4 v0, 0x0
+
+    return v0
+.end method
+'''
+    h.write_text(text.rstrip() + helper, encoding="utf-8")
+
+
+def patch_ble_callback_parser(decoded: Path) -> None:
+    callback = decoded / "smali/v1/F.smali"
+    text = callback.read_text(encoding="utf-8")
+    methods = (
+        (
+            ".method public final onCharacteristicChanged(Landroid/bluetooth/BluetoothGatt;Landroid/bluetooth/BluetoothGattCharacteristic;)V",
+            "    invoke-virtual {p2, p1}, Lv1/C0;->f([B)V",
+            "ble_payload_value",
+        ),
+        (
+            ".method public final onCharacteristicChanged(Landroid/bluetooth/BluetoothGatt;Landroid/bluetooth/BluetoothGattCharacteristic;[B)V",
+            "    invoke-virtual {p1, p3}, Lv1/C0;->f([B)V",
+            "ble_payload_value_api33",
+        ),
+    )
+    for header, invocation, label in methods:
+        start, end, method = method_span(text, header, callback)
+        if "    .locals 1\n" not in method:
+            raise SystemExit(f"Se esperaba un único registro local en {header}")
+        method = method.replace("    .locals 1\n", "    .locals 3\n", 1)
+        if method.count(invocation + "\n\n    :cond_0") != 1:
+            raise SystemExit(f"No se encontró el parseo BLE esperado en {header}")
+        protected = f'''    :try_start_{label}
+{invocation}
+    :try_end_{label}
+    .catch Ljava/lang/RuntimeException; {{:try_start_{label} .. :try_end_{label}}} :catch_{label}
+
+    goto :cond_0
+
+    :catch_{label}
+    move-exception v2
+
+    const-string v0, "BluettiControl"
+
+    const-string v1, "Ignoring invalid BLE payload"
+
+    invoke-static {{v0, v1, v2}}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
+
+    :cond_0'''
+        method = method.replace(invocation + "\n\n    :cond_0", protected, 1)
+        text = text[:start] + method + text[end:]
+    callback.write_text(text, encoding="utf-8")
+
+
+def patch_dc_nullable_result(decoded: Path) -> None:
+    path = decoded / "smali/v1/l0.smali"
+    text = path.read_text(encoding="utf-8")
+    header = ".method public final c0(II)Z"
+    start, end, method = method_span(text, header, path)
+    old = '''    check-cast v0, Ljava/lang/Boolean;
+
+    invoke-virtual {v0}, Ljava/lang/Boolean;->booleanValue()Z
+
+    move-result v0
+
+    if-eqz v0, :cond_2'''
+    new = '''    check-cast v0, Ljava/lang/Boolean;
+
+    if-nez v0, :dc_result_non_null
+
+    const/4 v0, 0x0
+
+    goto :cond_2
+
+    :dc_result_non_null
+    invoke-virtual {v0}, Ljava/lang/Boolean;->booleanValue()Z
+
+    move-result v0
+
+    if-eqz v0, :cond_2'''
+    if method.count(old) != 1:
+        raise SystemExit("No se encontró el desempaquetado Boolean esperado en l0.c0")
+    method = method.replace(old, new, 1)
+    text = text[:start] + method + text[end:]
+    path.write_text(text, encoding="utf-8")
+
+
+def patch_offline_empty_history(decoded: Path) -> None:
+    path = decoded / "smali/v/v.smali"
+    text = path.read_text(encoding="utf-8")
+    header = ".method public static c(Lv1/H0;ZLt1/w;Lt1/l;Ljava/util/List;Ljava/util/List;Lz1/b;J)Lv1/i;"
+    start, end, method = method_span(text, header, path)
+    old = '''    :cond_9f
+    new-instance v0, Ljava/util/NoSuchElementException;
+
+    invoke-direct {v0}, Ljava/util/NoSuchElementException;-><init>()V
+
+    throw v0
+
+    :cond_a0'''
+    new = '''    :cond_9f
+
+    const-string v0, "BluettiOffline"
+
+    const-string v1, "Empty offline event group; using the local-history fallback"
+
+    invoke-static {v0, v1}, Landroid/util/Log;->w(Ljava/lang/String;Ljava/lang/String;)I
+
+    goto :cond_a0
+
+    :cond_a0'''
+    if method.count(old) != 1:
+        raise SystemExit("No se encontró la rama vacía esperada en el analizador offline")
+    method = method.replace(old, new, 1)
+    text = text[:start] + method + text[end:]
+    path.write_text(text, encoding="utf-8")
+
+
 def patch_activation_ui(decoded: Path) -> None:
     # Replace only the actual code blocks that open ActivationActivity; switch payloads stay intact.
     menu = decoded / "smali/A1/b1.smali"
@@ -326,6 +603,51 @@ def verify_decoded(decoded: Path) -> None:
     if f"  versionCode: {VERSION_CODE}" not in yml or f"  versionName: {VERSION_NAME}" not in yml:
         raise SystemExit("La versión del APK reconstruido no coincide con el build esperado")
 
+    h = decoded / "smali/v1/H.smali"
+    h_text = h.read_text(encoding="utf-8")
+    _, _, connect = method_span(h_text, ".method public final l(Ljava/lang/String;Z)V", h)
+    for required in (
+        "hasBluetoothPermissionSafely",
+        ".catch Ljava/lang/SecurityException; {:try_start_ble_enabled .. :try_end_ble_enabled} :catch_ble_enabled",
+        ".catch Ljava/lang/SecurityException; {:try_start_ble_connect .. :try_end_ble_connect} :catch_ble_connect",
+        ".catch Ljava/lang/IllegalStateException; {:try_start_ble_connect .. :try_end_ble_connect} :catch_ble_connect",
+        "iput-boolean v5, p0, Lv1/H;->o:Z",
+        "iput-boolean v5, v7, Lv1/l0;->g:Z",
+        "No se pudo iniciar la",
+    ):
+        if required not in connect:
+            raise SystemExit(f"La defensa BLE no quedó completa en H.l: falta {required}")
+    _, _, permission_helper = method_span(
+        h_text,
+        ".method private static final hasBluetoothPermissionSafely(Landroid/content/Context;Ljava/lang/String;)Z",
+        h,
+    )
+    if ".catch Ljava/lang/RuntimeException;" not in permission_helper or "const/4 v0, 0x0" not in permission_helper:
+        raise SystemExit("La comprobación defensiva de permisos no trata el fallo como permiso denegado")
+
+    callback_path = decoded / "smali/v1/F.smali"
+    callback_text = callback_path.read_text(encoding="utf-8")
+    for header in (
+        ".method public final onCharacteristicChanged(Landroid/bluetooth/BluetoothGatt;Landroid/bluetooth/BluetoothGattCharacteristic;)V",
+        ".method public final onCharacteristicChanged(Landroid/bluetooth/BluetoothGatt;Landroid/bluetooth/BluetoothGattCharacteristic;[B)V",
+    ):
+        _, _, callback_method = method_span(callback_text, header, callback_path)
+        if ".catch Ljava/lang/RuntimeException;" not in callback_method or "Ignoring invalid BLE payload" not in callback_method:
+            raise SystemExit(f"Falta la protección ante paquetes BLE malformados en {header}")
+
+    dc_path = decoded / "smali/v1/l0.smali"
+    dc_text = dc_path.read_text(encoding="utf-8")
+    _, _, dc_method = method_span(dc_text, ".method public final c0(II)Z", dc_path)
+    if "if-nez v0, :dc_result_non_null" not in dc_method or "const/4 v0, 0x0\n\n    goto :cond_2" not in dc_method:
+        raise SystemExit("El comando DC no devuelve false de forma segura si el adaptador retorna null")
+
+    offline_path = decoded / "smali/v/v.smali"
+    offline_text = offline_path.read_text(encoding="utf-8")
+    offline_header = ".method public static c(Lv1/H0;ZLt1/w;Lt1/l;Ljava/util/List;Ljava/util/List;Lz1/b;J)Lv1/i;"
+    _, _, offline_method = method_span(offline_text, offline_header, offline_path)
+    if "Empty offline event group; using the local-history fallback" not in offline_method or "goto :cond_a0" not in offline_method:
+        raise SystemExit("La consulta sin conexión no usa el fallback seguro ante una lista vacía")
+
     lic = decoded / "smali/s1/e.smali"
     text = lic.read_text(encoding="utf-8")
     _, _, local = method_span(text, LOCAL_STATE_HEADER, lic)
@@ -393,6 +715,10 @@ def main() -> None:
     patch_local_and_remote_state(lic)
     patch_remote_consumers(decoded)
     patch_relay_modes(decoded)
+    patch_ble_defense(decoded)
+    patch_ble_callback_parser(decoded)
+    patch_dc_nullable_result(decoded)
+    patch_offline_empty_history(decoded)
     patch_activation_ui(decoded)
     patch_ui_copy(decoded)
     patch_identity(decoded)
