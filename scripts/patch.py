@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the 3.4.2 local-full-access variant while retaining remote license checks."""
+"""Build the 3.4.3 local-full-access variant with relay disabled."""
 from __future__ import annotations
 import argparse
 import re
@@ -9,10 +9,19 @@ from pathlib import Path
 
 OLD_PACKAGE = "com.daikel.bluettielite"
 NEW_PACKAGE = "com.daikel.bluettielite.perpetua"
-VERSION_CODE = "357"
-VERSION_NAME = "3.4.2-perpetua"
+VERSION_CODE = "358"
+VERSION_NAME = "3.4.3-perpetua"
 LOCAL_STATE_HEADER = ".method public final e()Ls1/d;"
 REMOTE_STATE_HEADER = ".method public final remoteState()Ls1/d;"
+REQUIRED_NETWORK_PERMISSIONS = (
+    "android.permission.INTERNET",
+    "android.permission.ACCESS_NETWORK_STATE",
+)
+REQUIRED_BLUETOOTH_PERMISSIONS = (
+    "android.permission.BLUETOOTH",
+    "android.permission.BLUETOOTH_SCAN",
+    "android.permission.BLUETOOTH_CONNECT",
+)
 
 
 def run(cmd: list[str]) -> None:
@@ -158,6 +167,29 @@ def patch_remote_consumers(decoded: Path) -> None:
     replace_exact(backup_ui, old_backup_button, new_backup_button)
 
 
+def patch_relay_modes(decoded: Path) -> None:
+    # Keep local direct connections and all non-relay Internet services. These
+    # immutable models are the shared source of truth for relay-enabled state.
+    client = decoded / "smali/w1/a.smali"
+    replace_exact(
+        client,
+        "    iput-boolean p5, p0, Lw1/a;->e:Z",
+        "    const/4 v0, 0x0\n\n    iput-boolean v0, p0, Lw1/a;->e:Z",
+    )
+    replace_exact(
+        client,
+        "    iput-boolean p7, p0, Lw1/a;->g:Z",
+        "    const/4 v0, 0x0\n\n    iput-boolean v0, p0, Lw1/a;->g:Z",
+    )
+
+    server = decoded / "smali/x1/k.smali"
+    replace_exact(
+        server,
+        "    iput-boolean p5, p0, Lx1/k;->e:Z",
+        "    const/4 v0, 0x0\n\n    iput-boolean v0, p0, Lx1/k;->e:Z",
+    )
+
+
 def patch_activation_ui(decoded: Path) -> None:
     # Replace only the actual code blocks that open ActivationActivity; switch payloads stay intact.
     menu = decoded / "smali/A1/b1.smali"
@@ -239,7 +271,7 @@ def patch_identity(decoded: Path) -> None:
     text = text.replace(f'{OLD_PACKAGE}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION', f'{NEW_PACKAGE}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION')
     text = text.replace(f'{OLD_PACKAGE}.fileprovider', f'{NEW_PACKAGE}.fileprovider')
     text = text.replace(f'{OLD_PACKAGE}.androidx-startup', f'{NEW_PACKAGE}.androidx-startup')
-    text = text.replace('android:label="Bluetti Control Center"', 'android:label="Bluetti Control Center - Perpetua"', 1)
+    text = text.replace('android:label="Bluetti Control Center"', 'android:label="Bluetti Control"', 1)
     text = text.replace('android:label="Registro de Activación"', 'android:label="Acceso local completo"', 1)
     manifest.write_text(text, encoding="utf-8")
 
@@ -267,8 +299,28 @@ def verify_decoded(decoded: Path) -> None:
     manifest = (decoded / "AndroidManifest.xml").read_text(encoding="utf-8")
     if f'package="{NEW_PACKAGE}"' not in manifest or f'{NEW_PACKAGE}.fileprovider' not in manifest:
         raise SystemExit("Falló la comprobación estática de paquete/autoridad del APK reconstruido")
+    for permission in REQUIRED_NETWORK_PERMISSIONS:
+        if f'android:name="{permission}"' not in manifest:
+            raise SystemExit(f"Se perdió el permiso requerido para conservar servicios online: {permission}")
+    for permission in REQUIRED_BLUETOOTH_PERMISSIONS:
+        if f'android:name="{permission}"' not in manifest:
+            raise SystemExit(f"Se perdió un permiso Bluetooth necesario para el acceso local: {permission}")
+    if 'android:label="Bluetti Control"' not in manifest:
+        raise SystemExit("No se actualizó el nombre visible de la app")
     if 'android:label="Acceso local completo"' not in manifest:
         raise SystemExit("No se actualizó el rótulo de la pantalla de activación")
+
+    for rel, header, field in (
+        ("smali/w1/a.smali", ".method public constructor <init>(Ljava/lang/String;ILjava/lang/String;Ljava/util/List;ZLjava/lang/String;ZLjava/lang/String;)V", "Lw1/a;->e:Z"),
+        ("smali/w1/a.smali", ".method public constructor <init>(Ljava/lang/String;ILjava/lang/String;Ljava/util/List;ZLjava/lang/String;ZLjava/lang/String;)V", "Lw1/a;->g:Z"),
+        ("smali/x1/k.smali", ".method public constructor <init>(ZILjava/lang/String;Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;ZLjava/lang/String;ZZ)V", "Lx1/k;->e:Z"),
+    ):
+        body = (decoded / rel).read_text(encoding="utf-8")
+        _, _, constructor = method_span(body, header, Path(rel))
+        if f"iput-boolean p5, p0, {field}" in constructor or f"iput-boolean p7, p0, {field}" in constructor:
+            raise SystemExit(f"El modelo todavía puede activar el relay: {rel} {field}")
+        if f"iput-boolean v0, p0, {field}" not in constructor:
+            raise SystemExit(f"No se fijó apagado el estado relay: {rel} {field}")
 
     yml = (decoded / "apktool.yml").read_text(encoding="utf-8")
     if f"  versionCode: {VERSION_CODE}" not in yml or f"  versionName: {VERSION_NAME}" not in yml:
@@ -340,6 +392,7 @@ def main() -> None:
         raise SystemExit("No se encontró la clase de licencia esperada")
     patch_local_and_remote_state(lic)
     patch_remote_consumers(decoded)
+    patch_relay_modes(decoded)
     patch_activation_ui(decoded)
     patch_ui_copy(decoded)
     patch_identity(decoded)
