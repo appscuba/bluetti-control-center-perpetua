@@ -861,10 +861,25 @@ def verify_decoded(decoded: Path) -> None:
         ".method public static final a(Lv1/H;Landroid/bluetooth/BluetoothGatt;)V",
         h,
     )
+    discovery_catch = re.search(
+        r"\.catch Ljava/lang/Exception;\s+\{:(\S+)\s+\.\.\s+:(\S+)\}\s+:(\S+)",
+        discovery,
+    )
+    discovery_call = discovery.find(
+        "invoke-virtual {p1}, Landroid/bluetooth/BluetoothGatt;->discoverServices()Z"
+    )
+    if discovery_catch:
+        try_start = discovery.find(":" + discovery_catch.group(1))
+        try_end = discovery.find(":" + discovery_catch.group(2), try_start + 1)
+        handler = discovery.find(":" + discovery_catch.group(3))
+        move_exception = discovery.find("move-exception", handler)
+    else:
+        try_start = try_end = handler = move_exception = -1
     if (
-        ".catch Ljava/lang/Exception; {:try_start_discover_services .. :try_end_discover_services} :catch_discover_services" not in discovery
-        or "invoke-virtual {p1}, Landroid/bluetooth/BluetoothGatt;->discoverServices()Z" not in discovery
-        or ":discover_services_failed" not in discovery
+        discovery_catch is None
+        or discovery_call < 0
+        or not try_start < discovery_call < try_end
+        or not handler < move_exception
         or "No se pudieron descubrir los servicios" not in discovery
     ):
         raise SystemExit("discoverServices() no convierte una excepción en el error GATT controlado")
