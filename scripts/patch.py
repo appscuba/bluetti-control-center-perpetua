@@ -844,18 +844,37 @@ def verify_decoded(decoded: Path) -> None:
         ".method public final n(Ljava/lang/Object;)Ljava/lang/Object;",
         worker_path,
     )
+    worker_instructions = [
+        line.strip()
+        for line in offline_worker.splitlines()
+        if line.strip() and not line.strip().startswith((":", ".", "#"))
+    ]
+    runtime_catch = any(line.strip().startswith(".catch Ljava/lang/RuntimeException;") for line in offline_worker.splitlines())
+    cancellation_rethrow = any(
+        (match := re.fullmatch(r"instance-of (v\d+), (v\d+), Ljava/util/concurrent/CancellationException;", instruction))
+        and re.fullmatch(rf"if-eqz {re.escape(match.group(1))}, :\S+", worker_instructions[index + 1])
+        and re.fullmatch(rf"throw {re.escape(match.group(2))}", worker_instructions[index + 2])
+        for index, instruction in enumerate(worker_instructions[:-2])
+    )
+    restore_patterns = (
+        r"move-object (?:p1|v\d+), v0",
+        r"iget-object v\d+, (?:p0|v\d+), LA1/T1;->n:LJ/c0;",
+        r"iget-boolean v\d+, (?:p0|v\d+), LA1/T1;->j:Z",
+        r"iget-object v\d+, (?:p0|v\d+), LA1/T1;->t:LJ/c0;",
+    )
+    common_state_restore = any(
+        all(re.fullmatch(pattern, worker_instructions[index + offset]) for offset, pattern in enumerate(restore_patterns))
+        for index in range(len(worker_instructions) - len(restore_patterns) + 1)
+    )
     if (
-        ".catch Ljava/lang/RuntimeException; {:try_start_offline_analysis .. :try_end_offline_analysis} :catch_offline_analysis" not in offline_worker
+        not runtime_catch
         or "Offline analysis failed; returning safe fallback" not in offline_worker
         or "No se pudo analizar el historial local" not in offline_worker
         or "Lv1/i;-><init>(Lv1/j;Ljava/lang/String;Ljava/lang/String;IILjava/util/List;JLjava/util/ArrayList;)V" not in offline_worker
-        or ":offline_analysis_done" not in offline_worker
-        or "instance-of v4, v0, Ljava/util/concurrent/CancellationException;" not in offline_worker
-        or "throw v0" not in offline_worker
-        or not re.search(
-            r":offline_analysis_done\s+iget-object v2, p0, LA1/T1;->n:LJ/c0;\s+iget-boolean v3, p0, LA1/T1;->j:Z",
-            offline_worker,
-        )
+        or not cancellation_rethrow
+        or not common_state_restore
+        or "Ljava/lang/Boolean;->FALSE:Ljava/lang/Boolean;" not in offline_worker
+        or "LJ/c0;->setValue(Ljava/lang/Object;)V" not in offline_worker
     ):
         raise SystemExit("T1.n no contiene la salida de respaldo ante una excepción del análisis offline")
 
