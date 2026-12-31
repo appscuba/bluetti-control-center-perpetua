@@ -467,6 +467,156 @@ def patch_offline_empty_history(decoded: Path) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def patch_offline_defensive_inputs(decoded: Path) -> None:
+    offline_path = decoded / "smali/v/v.smali"
+    offline_text = offline_path.read_text(encoding="utf-8")
+    offline_header = ".method public static c(Lv1/H0;ZLt1/w;Lt1/l;Ljava/util/List;Ljava/util/List;Lz1/b;J)Lv1/i;"
+    start, end, offline_method = method_span(offline_text, offline_header, offline_path)
+    old_event_filter = '''    move-result-object v2
+
+    move-object v4, v2
+
+    check-cast v4, Lv1/s;
+
+    invoke-virtual {v4}, Lv1/s;->c()J
+
+    move-result-wide v4
+
+    sub-long v4, p7, v4
+
+    const-wide/32 v12, 0x240c8400
+
+    cmp-long v4, v4, v12
+
+    if-gtz v4, :cond_99'''
+    new_event_filter = '''    move-result-object v2
+
+    move-object v4, v2
+
+    instance-of v60, v4, Lv1/s;
+
+    if-eqz v60, :goto_77
+
+    check-cast v4, Lv1/s;
+
+    invoke-virtual {v4}, Lv1/s;->c()J
+
+    move-result-wide v4
+
+    cmp-long v60, p7, v4
+
+    if-ltz v60, :cond_99
+
+    sub-long v4, p7, v4
+
+    const-wide/32 v12, 0x240c8400
+
+    cmp-long v4, v4, v12
+
+    if-gtz v4, :cond_99'''
+    if offline_method.count(old_event_filter) != 1:
+        raise SystemExit("No se encontró el filtro esperado para eventos offline recientes")
+    offline_method = offline_method.replace(old_event_filter, new_event_filter, 1)
+    offline_text = offline_text[:start] + offline_method + offline_text[end:]
+    offline_path.write_text(offline_text, encoding="utf-8")
+
+    worker_path = decoded / "smali/A1/T1.smali"
+    worker_text = worker_path.read_text(encoding="utf-8")
+    worker_header = ".method public final n(Ljava/lang/Object;)Ljava/lang/Object;"
+    start, end, worker_method = method_span(worker_text, worker_header, worker_path)
+    old_start = '''    :goto_0
+    iget-boolean p1, p0, LA1/T1;->k:Z'''
+    new_start = '''    :try_start_offline_analysis
+
+    :goto_0
+    iget-boolean p1, p0, LA1/T1;->k:Z'''
+    if worker_method.count(old_start) != 1:
+        raise SystemExit("No se encontró el inicio esperado de la consulta offline en T1.n")
+    worker_method = worker_method.replace(old_start, new_start, 1)
+
+    old_call = '''    invoke-static/range {v4 .. v12}, Lv/v;->c(Lv1/H0;ZLt1/w;Lt1/l;Ljava/util/List;Ljava/util/List;Lz1/b;J)Lv1/i;
+
+    move-result-object p1
+
+    iget-object v0, p0, LA1/T1;->t:LJ/c0;'''
+    new_call = '''    invoke-static/range {v4 .. v12}, Lv/v;->c(Lv1/H0;ZLt1/w;Lt1/l;Ljava/util/List;Ljava/util/List;Lz1/b;J)Lv1/i;
+
+    move-result-object p1
+
+    :try_end_offline_analysis
+    .catch Ljava/lang/RuntimeException; {:try_start_offline_analysis .. :try_end_offline_analysis} :catch_offline_analysis
+
+    goto :offline_analysis_done
+
+    :catch_offline_analysis
+    move-exception v0
+
+    instance-of v4, v0, Ljava/util/concurrent/CancellationException;
+
+    if-eqz v4, :offline_runtime_failure
+
+    throw v0
+
+    :offline_runtime_failure
+    const-string v1, "BluettiOffline"
+
+    const-string v2, "Offline analysis failed; returning safe fallback"
+
+    invoke-static {v1, v2, v0}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
+
+    new-instance v0, Lv1/i;
+
+    sget-object v1, Lv1/j;->e:Lv1/j;
+
+    const-string v2, "No se pudo analizar el historial local"
+
+    const-string v3, "La consulta local no pudo completarse. Intenta de nuevo o conecta la estación por Bluetooth."
+
+    new-instance v6, Ljava/util/ArrayList;
+
+    invoke-direct {v6}, Ljava/util/ArrayList;-><init>()V
+
+    new-instance v9, Ljava/util/ArrayList;
+
+    invoke-direct {v9}, Ljava/util/ArrayList;-><init>()V
+
+    new-instance v10, Lv1/g;
+
+    const-string v11, "Consulta sin conexión"
+
+    const-string v12, "No se pudo procesar el historial guardado."
+
+    const/4 v4, 0x1
+
+    invoke-direct {v10, v11, v12, v4}, Lv1/g;-><init>(Ljava/lang/String;Ljava/lang/String;Z)V
+
+    invoke-virtual {v9, v10}, Ljava/util/ArrayList;->add(Ljava/lang/Object;)Z
+
+    const/4 v4, 0x0
+
+    const/4 v5, 0x0
+
+    invoke-static {}, Ljava/lang/System;->currentTimeMillis()J
+
+    move-result-wide v7
+
+    invoke-direct/range {v0 .. v9}, Lv1/i;-><init>(Lv1/j;Ljava/lang/String;Ljava/lang/String;IILjava/util/List;JLjava/util/ArrayList;)V
+
+    move-object p1, v0
+
+    :offline_analysis_done
+    iget-object v2, p0, LA1/T1;->n:LJ/c0;
+
+    iget-boolean v3, p0, LA1/T1;->j:Z
+
+    iget-object v0, p0, LA1/T1;->t:LJ/c0;'''
+    if worker_method.count(old_call) != 1:
+        raise SystemExit("No se encontró la llamada esperada al analizador offline en T1.n")
+    worker_method = worker_method.replace(old_call, new_call, 1)
+    worker_text = worker_text[:start] + worker_method + worker_text[end:]
+    worker_path.write_text(worker_text, encoding="utf-8")
+
+
 def patch_activation_ui(decoded: Path) -> None:
     # Replace only the actual code blocks that open ActivationActivity; switch payloads stay intact.
     menu = decoded / "smali/A1/b1.smali"
@@ -661,6 +811,36 @@ def verify_decoded(decoded: Path) -> None:
         or not re.search(r"\bgoto\s+:\S+", offline_method[offline_marker_offset:])
     ):
         raise SystemExit("La consulta sin conexión no usa el fallback seguro ante una lista vacía")
+    offline_tail = offline_method[offline_method.find(":goto_76"):]
+    if (
+        "instance-of v60, v4, Lv1/s;" not in offline_tail
+        or "if-eqz v60, :goto_77" not in offline_tail
+        or "cmp-long v60, p7, v4" not in offline_tail
+        or "if-ltz v60, :cond_99" not in offline_tail
+    ):
+        raise SystemExit("El filtro offline no descarta registros inválidos o con fecha futura")
+
+    worker_path = decoded / "smali/A1/T1.smali"
+    worker_text = worker_path.read_text(encoding="utf-8")
+    _, _, offline_worker = method_span(
+        worker_text,
+        ".method public final n(Ljava/lang/Object;)Ljava/lang/Object;",
+        worker_path,
+    )
+    if (
+        ".catch Ljava/lang/RuntimeException; {:try_start_offline_analysis .. :try_end_offline_analysis} :catch_offline_analysis" not in offline_worker
+        or "Offline analysis failed; returning safe fallback" not in offline_worker
+        or "No se pudo analizar el historial local" not in offline_worker
+        or "Lv1/i;-><init>(Lv1/j;Ljava/lang/String;Ljava/lang/String;IILjava/util/List;JLjava/util/ArrayList;)V" not in offline_worker
+        or ":offline_analysis_done" not in offline_worker
+        or "instance-of v4, v0, Ljava/util/concurrent/CancellationException;" not in offline_worker
+        or "throw v0" not in offline_worker
+        or not re.search(
+            r":offline_analysis_done\s+iget-object v2, p0, LA1/T1;->n:LJ/c0;\s+iget-boolean v3, p0, LA1/T1;->j:Z",
+            offline_worker,
+        )
+    ):
+        raise SystemExit("T1.n no contiene la salida de respaldo ante una excepción del análisis offline")
 
     lic = decoded / "smali/s1/e.smali"
     text = lic.read_text(encoding="utf-8")
@@ -733,6 +913,7 @@ def main() -> None:
     patch_ble_callback_parser(decoded)
     patch_dc_nullable_result(decoded)
     patch_offline_empty_history(decoded)
+    patch_offline_defensive_inputs(decoded)
     patch_activation_ui(decoded)
     patch_ui_copy(decoded)
     patch_identity(decoded)
