@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the 3.4.6 local-full-access variant with relay disabled and BLE safeguards."""
+"""Build the 3.4.7 local-full-access variant with relay disabled and BLE safeguards."""
 from __future__ import annotations
 import argparse
 import re
@@ -9,8 +9,8 @@ from pathlib import Path
 
 OLD_PACKAGE = "com.daikel.bluettielite"
 NEW_PACKAGE = "com.daikel.bluettielite.perpetua"
-VERSION_CODE = "361"
-VERSION_NAME = "3.4.6-perpetua"
+VERSION_CODE = "362"
+VERSION_NAME = "3.4.7-perpetua"
 LOCAL_STATE_HEADER = ".method public final e()Ls1/d;"
 REMOTE_STATE_HEADER = ".method public final remoteState()Ls1/d;"
 REQUIRED_NETWORK_PERMISSIONS = (
@@ -393,7 +393,7 @@ def patch_ble_callback_parser(decoded: Path) -> None:
         protected = f'''    :try_start_{label}
 {invocation}
     :try_end_{label}
-    .catch Ljava/lang/RuntimeException; {{:try_start_{label} .. :try_end_{label}}} :catch_{label}
+    .catch Ljava/lang/Exception; {{:try_start_{label} .. :try_end_{label}}} :catch_{label}
 
     goto :cond_0
 
@@ -410,6 +410,38 @@ def patch_ble_callback_parser(decoded: Path) -> None:
         method = method.replace(invocation + "\n\n    :cond_0", protected, 1)
         text = text[:start] + method + text[end:]
     callback.write_text(text, encoding="utf-8")
+
+
+def patch_ble_discovery_guard(decoded: Path) -> None:
+    path = decoded / "smali/v1/H.smali"
+    text = path.read_text(encoding="utf-8")
+    header = ".method public static final a(Lv1/H;Landroid/bluetooth/BluetoothGatt;)V"
+    start, end, method = method_span(text, header, path)
+    old = '''    invoke-virtual {p1}, Landroid/bluetooth/BluetoothGatt;->discoverServices()Z
+
+    move-result v1
+
+    if-nez v1, :cond_1'''
+    new = '''    :try_start_discover_services
+    invoke-virtual {p1}, Landroid/bluetooth/BluetoothGatt;->discoverServices()Z
+
+    move-result v1
+    :try_end_discover_services
+    .catch Ljava/lang/Exception; {:try_start_discover_services .. :try_end_discover_services} :catch_discover_services
+
+    if-nez v1, :cond_1
+
+    goto :discover_services_failed
+
+    :catch_discover_services
+    move-exception v1
+
+    :discover_services_failed'''
+    if method.count(old) != 1:
+        raise SystemExit("No se encontró la llamada discoverServices() esperada en H.a")
+    method = method.replace(old, new, 1)
+    text = text[:start] + method + text[end:]
+    path.write_text(text, encoding="utf-8")
 
 
 def patch_dc_nullable_result(decoded: Path) -> None:
@@ -821,8 +853,21 @@ def verify_decoded(decoded: Path) -> None:
         ".method public final onCharacteristicChanged(Landroid/bluetooth/BluetoothGatt;Landroid/bluetooth/BluetoothGattCharacteristic;[B)V",
     ):
         _, _, callback_method = method_span(callback_text, header, callback_path)
-        if ".catch Ljava/lang/RuntimeException;" not in callback_method or "Ignoring invalid BLE payload" not in callback_method:
+        if ".catch Ljava/lang/Exception;" not in callback_method or "Ignoring invalid BLE payload" not in callback_method:
             raise SystemExit(f"Falta la protección ante paquetes BLE malformados en {header}")
+
+    _, _, discovery = method_span(
+        h_text,
+        ".method public static final a(Lv1/H;Landroid/bluetooth/BluetoothGatt;)V",
+        h,
+    )
+    if (
+        ".catch Ljava/lang/Exception; {:try_start_discover_services .. :try_end_discover_services} :catch_discover_services" not in discovery
+        or "invoke-virtual {p1}, Landroid/bluetooth/BluetoothGatt;->discoverServices()Z" not in discovery
+        or ":discover_services_failed" not in discovery
+        or "No se pudieron descubrir los servicios" not in discovery
+    ):
+        raise SystemExit("discoverServices() no convierte una excepción en el error GATT controlado")
 
     dc_path = decoded / "smali/v1/l0.smali"
     dc_text = dc_path.read_text(encoding="utf-8")
@@ -977,6 +1022,7 @@ def main() -> None:
     patch_relay_modes(decoded)
     patch_ble_defense(decoded)
     patch_ble_callback_parser(decoded)
+    patch_ble_discovery_guard(decoded)
     patch_dc_nullable_result(decoded)
     patch_offline_empty_history(decoded)
     patch_offline_defensive_inputs(decoded)
