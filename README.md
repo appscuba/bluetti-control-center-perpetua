@@ -17,8 +17,8 @@ La variante no reemplaza la app original y guarda datos separados. Mantiene la f
 
 - `input/Bluetti_Control_Center_v3.4.0.apk`: APK base proporcionado.
 - `scripts/patch.py`: parche smali y verificaciones de los estados locales y remotos.
-- `build.sh`: descarga Apktool 2.11.1 y Android Build Tools si faltan, recompila y alinea; firma con un keystore local, o deja un artefacto sin firma para CI si `BUILD_UNSIGNED=1`.
-- `.github/workflows/build.yml`: compila en Actions y conserva un artefacto temporal alineado/sin firma; no lo publica como APK instalable.
+- `build.sh`: descarga Apktool 2.11.1 y Android Build Tools si faltan, recompila y alinea; firma con un keystore local, o deja un artefacto alineado sin firma para CI si `BUILD_UNSIGNED=1`.
+- `.github/workflows/build.yml`: compila en Actions y coloca el paquete alineado/sin firma en un Release privado en borrador para transferirlo a la firma local. El borrador no debe publicarse como APK instalable.
 - `docs/mapa-reingenieria-3.4.0.md`: mapa estático de la app base.
 
 ## Compilar y firmar

@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
   push:
     tags:
-      - 'v*'
+      - 'v3.4.2-perpetua'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -22,10 +22,14 @@ jobs:
         env:
           BUILD_UNSIGNED: '1'
         run: ./build.sh
-      - name: Store aligned CI artifact (not a distributable APK)
-        uses: actions/upload-artifact@v4
+      - name: Mark temporary package as unsigned
+        run: cp dist/BluettiControlCenter-3.4.2-perpetua-aligned.apk dist/BluettiControlCenter-3.4.2-perpetua-aligned-unsigned.apk
+      - name: Stage in an unpublished private draft release for local signing
+        uses: softprops/action-gh-release@v2
         with:
-          name: BluettiControlCenter-${{ github.ref_name }}-aligned-unsigned
-          path: dist/BluettiControlCenter-3.4.2-perpetua-aligned.apk
-          if-no-files-found: error
-          retention-days: 14
+          tag_name: v3.4.2-perpetua
+          name: Bluetti Control Center 3.4.2 Perpetua (borrador privado)
+          draft: true
+          body: |
+            Borrador técnico privado. El APK alineado sin firma se transfiere para completar la firma fuera de Actions. Antes de publicar, reemplazar este asset por el APK firmado.
+          files: dist/BluettiControlCenter-3.4.2-perpetua-aligned-unsigned.apk
