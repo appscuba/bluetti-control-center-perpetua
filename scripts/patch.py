@@ -493,9 +493,11 @@ def patch_offline_defensive_inputs(decoded: Path) -> None:
 
     move-object v4, v2
 
-    instance-of v60, v4, Lv1/s;
+    instance-of v4, v4, Lv1/s;
 
-    if-eqz v60, :goto_77
+    if-eqz v4, :goto_77
+
+    move-object v4, v2
 
     check-cast v4, Lv1/s;
 
@@ -813,8 +815,8 @@ def verify_decoded(decoded: Path) -> None:
         raise SystemExit("La consulta sin conexión no usa el fallback seguro ante una lista vacía")
     offline_tail = offline_method[offline_method.find(":goto_76"):]
     if (
-        "instance-of v60, v4, Lv1/s;" not in offline_tail
-        or "if-eqz v60, :goto_77" not in offline_tail
+        "instance-of v4, v4, Lv1/s;" not in offline_tail
+        or "if-eqz v4, :goto_77" not in offline_tail
         or "cmp-long v60, p7, v4" not in offline_tail
         or "if-ltz v60, :cond_99" not in offline_tail
     ):
