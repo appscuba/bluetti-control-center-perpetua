@@ -22,6 +22,15 @@ REQUIRED_BLUETOOTH_PERMISSIONS = (
     "android.permission.BLUETOOTH_SCAN",
     "android.permission.BLUETOOTH_CONNECT",
 )
+ICON_DENSITIES = ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
+ICON_BITMAPS = ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png", "ic_launcher_monochrome.png")
+ICON_ASSET_FILES = (
+    "res/drawable/ic_launcher_background.xml",
+    *(f"res/mipmap-{density}/{name}" for density in ICON_DENSITIES for name in ICON_BITMAPS),
+    "assets/app_icon.png",
+    "assets/web/icon-192.png",
+    "assets/web/icon-512.png",
+)
 
 
 def run(cmd: list[str]) -> None:
@@ -724,8 +733,29 @@ def patch_identity(decoded: Path) -> None:
             smali.write_text(updated, encoding="utf-8")
 
 
+def patch_launcher_icons(decoded: Path) -> None:
+    asset_root = Path(__file__).resolve().parents[1] / "assets/launcher-icon"
+    for rel in ICON_ASSET_FILES:
+        source = asset_root / rel
+        target = decoded / rel
+        if not source.is_file() or source.stat().st_size == 0:
+            raise SystemExit(f"Falta el recurso HD requerido: {source}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+        if source.read_bytes() != target.read_bytes():
+            raise SystemExit(f"No se pudo copiar intacto el recurso de icono: {rel}")
+
+
 def verify_decoded(decoded: Path) -> None:
     manifest = (decoded / "AndroidManifest.xml").read_text(encoding="utf-8")
+    for rel in ICON_ASSET_FILES:
+        target = decoded / rel
+        if not target.is_file() or target.stat().st_size == 0:
+            raise SystemExit(f"Falta el recurso del icono HD en el APK reconstruido: {rel}")
+    for rel in ("res/mipmap-anydpi/ic_launcher.xml", "res/mipmap-anydpi/ic_launcher_round.xml"):
+        adaptive = (decoded / rel).read_text(encoding="utf-8")
+        if "@mipmap/ic_launcher_foreground" not in adaptive or "@mipmap/ic_launcher_monochrome" not in adaptive:
+            raise SystemExit(f"El icono adaptativo no conserva las capas foreground/monochrome: {rel}")
     if f'package="{NEW_PACKAGE}"' not in manifest or f'{NEW_PACKAGE}.fileprovider' not in manifest:
         raise SystemExit("Falló la comprobación estática de paquete/autoridad del APK reconstruido")
     for permission in REQUIRED_NETWORK_PERMISSIONS:
@@ -953,6 +983,7 @@ def main() -> None:
     patch_activation_ui(decoded)
     patch_ui_copy(decoded)
     patch_identity(decoded)
+    patch_launcher_icons(decoded)
 
     args.output.parent.mkdir(parents=True, exist_ok=True)
     run(["java", "-jar", str(args.apktool), "b", str(decoded), "--aapt", str(args.aapt), "-o", str(args.output)])
