@@ -32,6 +32,7 @@ else
     mkdir -p "$BT_ROOT"
     cp "$AAPT2_SOURCE" "$APKSIGNER_SOURCE" "$ZIPALIGN_SOURCE" "$BT_ROOT/"
     cp -a "$SOURCE_DIR/lib" "$BT_ROOT/" 2>/dev/null || true
+    cp -a "$SOURCE_DIR/lib64" "$BT_ROOT/" 2>/dev/null || true
     chmod +x "$BT_ROOT/aapt2" "$BT_ROOT/apksigner" "$BT_ROOT/zipalign"
     trap - EXIT
     rm -rf "$TMP"
@@ -48,6 +49,9 @@ elif [[ -x "$BT_ROOT/zipalign" ]]; then
 else
   echo "No se encontró zipalign." >&2
   exit 3
+fi
+if [[ -d "$BT_ROOT/lib64" ]]; then
+  export LD_LIBRARY_PATH="$BT_ROOT/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 fi
 "$ZIPALIGN" -f -p 4 "$UNSIGNED" "$ALIGNED"
 rm -f "$UNSIGNED"
