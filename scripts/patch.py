@@ -440,7 +440,7 @@ def patch_ble_callback_guards(decoded: Path) -> None:
             f"    :try_start_{guard_id}\n"
         ) + method[locals_match.end():]
 
-        end_marker = " .end method"
+        end_marker = ".end method"
         if method.count(end_marker) != 1:
             raise SystemExit(f"Formato inesperado al proteger el callback: {header}")
         handler = f'''    :try_end_{guard_id}
