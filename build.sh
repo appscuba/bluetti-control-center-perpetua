@@ -7,9 +7,9 @@ INPUT_APK="${INPUT_APK:-$ROOT/input/Bluetti_Control_Center_v3.4.0.apk}"
 WORK="$ROOT/work/build"
 DIST="$ROOT/dist"
 BT_ROOT="${ANDROID_BUILD_TOOLS_DIR:-$ROOT/tools/android-build-tools}"
-UNSIGNED="$DIST/BluettiControl-3.4.4-perpetua-unsigned.apk"
-ALIGNED="$DIST/BluettiControl-3.4.4-perpetua-aligned.apk"
-SIGNED="$DIST/BluettiControl-3.4.4-perpetua.apk"
+UNSIGNED="$DIST/BluettiControl-3.4.5-perpetua-unsigned.apk"
+ALIGNED="$DIST/BluettiControl-3.4.5-perpetua-aligned.apk"
+SIGNED="$DIST/BluettiControl-3.4.5-perpetua.apk"
 
 mkdir -p "$ROOT/tools" "$DIST"
 if [[ ! -f "$APKTOOL_JAR" ]]; then

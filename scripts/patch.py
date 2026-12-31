@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the 3.4.4 local-full-access variant with relay disabled and BLE safeguards."""
+"""Build the 3.4.5 local-full-access variant with relay disabled and BLE safeguards."""
 from __future__ import annotations
 import argparse
 import re
@@ -9,8 +9,8 @@ from pathlib import Path
 
 OLD_PACKAGE = "com.daikel.bluettielite"
 NEW_PACKAGE = "com.daikel.bluettielite.perpetua"
-VERSION_CODE = "359"
-VERSION_NAME = "3.4.4-perpetua"
+VERSION_CODE = "360"
+VERSION_NAME = "3.4.5-perpetua"
 LOCAL_STATE_HEADER = ".method public final e()Ls1/d;"
 REMOTE_STATE_HEADER = ".method public final remoteState()Ls1/d;"
 REQUIRED_NETWORK_PERMISSIONS = (
@@ -203,7 +203,7 @@ def patch_ble_defense(decoded: Path) -> None:
 
     move-result v7
 
-    if-nez v7, :cond_4''',
+    if-eqz v7, :cond_4''',
     )
     replace_exact(
         h,
@@ -614,6 +614,12 @@ def verify_decoded(decoded: Path) -> None:
     ):
         if required not in connect:
             raise SystemExit(f"La defensa BLE no quedó completa en H.l: falta {required}")
+    permission_guard = re.search(
+        r"invoke-static \{p2, v7\}, Lv1/H;->hasBluetoothPermissionSafely\(Landroid/content/Context;Ljava/lang/String;\)Z\s+move-result v7\s+if-eqz v7, :\S+",
+        connect,
+    )
+    if not permission_guard:
+        raise SystemExit("El flujo BLE debe continuar con permisos concedidos y detenerse si faltan")
     if connect.count(".catch Ljava/lang/SecurityException;") < 2 or ".catch Ljava/lang/IllegalStateException;" not in connect:
         raise SystemExit("La conexión BLE no conserva el manejo de SecurityException/IllegalStateException")
     _, _, permission_helper = method_span(
@@ -621,8 +627,10 @@ def verify_decoded(decoded: Path) -> None:
         ".method private static final hasBluetoothPermissionSafely(Landroid/content/Context;Ljava/lang/String;)Z",
         h,
     )
-    if ".catch Ljava/lang/RuntimeException;" not in permission_helper or "const/4 v0, 0x0" not in permission_helper:
-        raise SystemExit("La comprobación defensiva de permisos no trata el fallo como permiso denegado")
+    granted_path = re.search(r"if-nez v0, :\S+\s+const/4 v0, 0x1\s+return v0", permission_helper)
+    denied_path = re.search(r":\S+\s+const/4 v0, 0x0\s+return v0", permission_helper)
+    if ".catch Ljava/lang/RuntimeException;" not in permission_helper or not granted_path or not denied_path:
+        raise SystemExit("La comprobación defensiva de permisos no conserva el resultado concedido/denegado")
 
     callback_path = decoded / "smali/v1/F.smali"
     callback_text = callback_path.read_text(encoding="utf-8")
