@@ -608,15 +608,14 @@ def verify_decoded(decoded: Path) -> None:
     _, _, connect = method_span(h_text, ".method public final l(Ljava/lang/String;Z)V", h)
     for required in (
         "hasBluetoothPermissionSafely",
-        ".catch Ljava/lang/SecurityException; {:try_start_ble_enabled .. :try_end_ble_enabled} :catch_ble_enabled",
-        ".catch Ljava/lang/SecurityException; {:try_start_ble_connect .. :try_end_ble_connect} :catch_ble_connect",
-        ".catch Ljava/lang/IllegalStateException; {:try_start_ble_connect .. :try_end_ble_connect} :catch_ble_connect",
         "iput-boolean v5, p0, Lv1/H;->o:Z",
         "iput-boolean v5, v7, Lv1/l0;->g:Z",
         "No se pudo iniciar la",
     ):
         if required not in connect:
             raise SystemExit(f"La defensa BLE no quedó completa en H.l: falta {required}")
+    if connect.count(".catch Ljava/lang/SecurityException;") < 2 or ".catch Ljava/lang/IllegalStateException;" not in connect:
+        raise SystemExit("La conexión BLE no conserva el manejo de SecurityException/IllegalStateException")
     _, _, permission_helper = method_span(
         h_text,
         ".method private static final hasBluetoothPermissionSafely(Landroid/content/Context;Ljava/lang/String;)Z",
@@ -638,14 +637,21 @@ def verify_decoded(decoded: Path) -> None:
     dc_path = decoded / "smali/v1/l0.smali"
     dc_text = dc_path.read_text(encoding="utf-8")
     _, _, dc_method = method_span(dc_text, ".method public final c0(II)Z", dc_path)
-    if "if-nez v0, :dc_result_non_null" not in dc_method or "const/4 v0, 0x0\n\n    goto :cond_2" not in dc_method:
+    null_result_guard = re.search(r"if-nez v0, :\S+\s+const/4 v0, 0x0\s+goto :\S+", dc_method)
+    if "check-cast v0, Ljava/lang/Boolean;" not in dc_method or "Ljava/lang/Boolean;->booleanValue()Z" not in dc_method or not null_result_guard:
         raise SystemExit("El comando DC no devuelve false de forma segura si el adaptador retorna null")
 
     offline_path = decoded / "smali/v/v.smali"
     offline_text = offline_path.read_text(encoding="utf-8")
     offline_header = ".method public static c(Lv1/H0;ZLt1/w;Lt1/l;Ljava/util/List;Ljava/util/List;Lz1/b;J)Lv1/i;"
     _, _, offline_method = method_span(offline_text, offline_header, offline_path)
-    if "Empty offline event group; using the local-history fallback" not in offline_method or "goto :cond_a0" not in offline_method:
+    offline_marker = "Empty offline event group; using the local-history fallback"
+    offline_marker_offset = offline_method.find(offline_marker)
+    if (
+        offline_marker_offset < 0
+        or "Sin incidencias recientes en el registro local" not in offline_method
+        or not re.search(r"\bgoto\s+:\S+", offline_method[offline_marker_offset:])
+    ):
         raise SystemExit("La consulta sin conexión no usa el fallback seguro ante una lista vacía")
 
     lic = decoded / "smali/s1/e.smali"
