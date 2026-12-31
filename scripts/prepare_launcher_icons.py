@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Prepare Bluetti Control launcher assets from the supplied HD icon.
 
-The adaptive foreground is centered so its visible alpha bounds remain inside
-60% of the square canvas, leaving margin within Android's central safe zone.
+The complete battery mark is centered and fitted inside a 60%-diameter central
+circle, leaving margin for round and squircle launcher masks.
 Requires Pillow; the build itself consumes the generated static PNG/XML assets.
 """
 from __future__ import annotations
 
 import argparse
+import math
 import statistics
 from pathlib import Path
 
@@ -16,10 +17,9 @@ from PIL import Image, ImageChops, ImageDraw, ImageOps
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SOURCE = ROOT / "assets/icon-source/BluettiControl-icon-HD.jpg"
 DEFAULT_OUTPUT = ROOT / "assets/launcher-icon"
-SAFE_VISIBLE_FRACTION = 0.58
-# The supplied square image includes faint rounded-frame accents outside the
-# battery symbol. Restrict the foreground to the central artwork before sizing.
-ART_CLIP_BOXES = ((0.24, 0.30, 0.76, 0.70), (0.30, 0.69, 0.50, 0.78))
+SAFE_RADIUS_FRACTION = 0.30
+# Generous bounds around the full battery, terminal, and indicator bar.
+ART_CLIP_BOXES = ((0.12, 0.25, 0.88, 0.79),)
 
 
 def background_color(image: Image.Image) -> tuple[int, int, int]:
@@ -52,30 +52,23 @@ def make_foreground(source: Image.Image, bg: tuple[int, int, int]) -> Image.Imag
             alpha_values.append(0)
             continue
         distance_sq = (red - bg_r) ** 2 + (green - bg_g) ** 2 + (blue - bg_b) ** 2
-        if distance_sq <= 22 ** 2:
+        if distance_sq <= 55 ** 2:
             alpha_values.append(0)
-        elif distance_sq >= 82 ** 2:
+        elif distance_sq >= 125 ** 2:
             alpha_values.append(255)
         else:
-            alpha_values.append(int((distance_sq - 22 ** 2) * 255 / (82 ** 2 - 22 ** 2)))
+            alpha_values.append(int((distance_sq - 55 ** 2) * 255 / (125 ** 2 - 55 ** 2)))
 
     alpha = Image.new("L", rgb.size)
     alpha.putdata(alpha_values)
     width, height = rgb.size
     clip = Image.new("L", rgb.size, 0)
-    for box in ART_CLIP_BOXES:
-        region = Image.new("L", rgb.size, 0)
-        draw = ImageDraw.Draw(region)
+    draw = ImageDraw.Draw(clip)
+    for left, top, right, bottom in ART_CLIP_BOXES:
         draw.rectangle(
-            (
-                int(width * box[0]),
-                int(height * box[1]),
-                int(width * box[2]),
-                int(height * box[3]),
-            ),
+            (int(width * left), int(height * top), int(width * right), int(height * bottom)),
             fill=255,
         )
-        clip = ImageChops.lighter(clip, region)
     alpha = ImageChops.multiply(alpha, clip)
     bounds_mask = alpha.point(lambda value: 255 if value > 32 else 0)
     bounds = bounds_mask.getbbox()
@@ -90,12 +83,13 @@ def make_foreground(source: Image.Image, bg: tuple[int, int, int]) -> Image.Imag
 
 
 def fitted_art(art: Image.Image, canvas_size: int, bg: tuple[int, int, int]) -> Image.Image:
-    """Place the mark so its visible content stays inside the safe-zone margin."""
+    """Fit the full visible mark inside a centered circular launcher safe zone."""
     bounds = art.getchannel("A").point(lambda value: 255 if value > 32 else 0).getbbox()
     if bounds is None:
         raise SystemExit("No se pudo calcular la zona visible del icono")
     crop = art.crop(bounds)
-    crop_scale = canvas_size * SAFE_VISIBLE_FRACTION / max(crop.size)
+    source_radius = math.hypot(crop.width, crop.height) / 2
+    crop_scale = canvas_size * SAFE_RADIUS_FRACTION / source_radius
     drawn_width = max(1, round(crop.width * crop_scale))
     drawn_height = max(1, round(crop.height * crop_scale))
     resized = crop.resize((drawn_width, drawn_height), Image.Resampling.LANCZOS)
@@ -168,10 +162,10 @@ def main() -> None:
     render_full_icon(art, 432, bg).save(output / "assets/app_icon.png", format="PNG", optimize=True)
 
     visible = art.getchannel("A").point(lambda value: 255 if value > 32 else 0).getbbox()
-    fraction = max(visible[2] - visible[0], visible[3] - visible[1]) / max(art.size)
+    source_radius = math.hypot(visible[2] - visible[0], visible[3] - visible[1]) / 2 / max(art.size)
     print(
         f"Recursos generados en {output}; fondo #{bg[0]:02x}{bg[1]:02x}{bg[2]:02x}; "
-        f"marca fuente {fraction:.1%}; recursos adaptativos centrados en un máximo de {SAFE_VISIBLE_FRACTION:.0%} del lienzo."
+        f"radio fuente {source_radius:.1%}; marca final dentro de radio {SAFE_RADIUS_FRACTION:.0%} del lienzo."
     )
 
 

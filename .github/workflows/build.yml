@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     tags:
-      - 'v3.4.5-perpetua'
+      - 'v3.4.6-perpetua'
 
 permissions:
   contents: write
@@ -23,13 +23,13 @@ jobs:
           BUILD_UNSIGNED: '1'
         run: ./build.sh
       - name: Mark temporary package as unsigned
-        run: cp dist/BluettiControl-3.4.5-perpetua-aligned.apk dist/BluettiControl-3.4.5-perpetua-aligned-unsigned.apk
+        run: cp dist/BluettiControl-3.4.6-perpetua-aligned.apk dist/BluettiControl-3.4.6-perpetua-aligned-unsigned.apk
       - name: Stage in an unpublished private draft release for local signing
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.4.5-perpetua
-          name: Bluetti Control 3.4.5 (borrador privado)
+          tag_name: v3.4.6-perpetua
+          name: Bluetti Control 3.4.6 (borrador privado)
           draft: true
           body: |
             Borrador técnico privado. El APK alineado sin firma se transfiere para completar la firma fuera de Actions. No instalar ni publicar este asset; reemplazarlo por el APK firmado antes de publicar.
-          files: dist/BluettiControl-3.4.5-perpetua-aligned-unsigned.apk
+          files: dist/BluettiControl-3.4.6-perpetua-aligned-unsigned.apk

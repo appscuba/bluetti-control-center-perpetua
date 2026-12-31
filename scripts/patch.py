@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the 3.4.5 local-full-access variant with relay disabled and BLE safeguards."""
+"""Build the 3.4.6 local-full-access variant with relay disabled and BLE safeguards."""
 from __future__ import annotations
 import argparse
 import re
@@ -9,8 +9,8 @@ from pathlib import Path
 
 OLD_PACKAGE = "com.daikel.bluettielite"
 NEW_PACKAGE = "com.daikel.bluettielite.perpetua"
-VERSION_CODE = "360"
-VERSION_NAME = "3.4.5-perpetua"
+VERSION_CODE = "361"
+VERSION_NAME = "3.4.6-perpetua"
 LOCAL_STATE_HEADER = ".method public final e()Ls1/d;"
 REMOTE_STATE_HEADER = ".method public final remoteState()Ls1/d;"
 REQUIRED_NETWORK_PERMISSIONS = (
