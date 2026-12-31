@@ -1,6 +1,6 @@
 # Bluetti Control
 
-Variante basada en el APK 3.4.0 proporcionado. La versión preparada es **3.4.7-perpetua** (versionCode 362), con el nombre visible exacto **Bluetti Control**. Conserva el paquete de actualización `com.daikel.bluettielite.perpetua` y el acceso local completo sin licencia, activación ni contador de prueba.
+Variante basada en el APK 3.4.0 proporcionado. La versión preparada es **3.4.8-perpetua** (versionCode 363), con el nombre visible exacto **Bluetti Control**. Conserva el paquete de actualización `com.daikel.bluettielite.perpetua` y el acceso local completo sin licencia, activación ni contador de prueba.
 
 ## Alcance
 
@@ -10,13 +10,14 @@ Variante basada en el APK 3.4.0 proporcionado. La versión preparada es **3.4.7-
 - **Icono HD corregido:** se conserva el contorno completo de la batería y se encaja el dibujo dentro del círculo central seguro para máscaras redondas/adaptativas; el recorte rectangular anterior ya no se aplica sobre la batería.
 - **Guard de permisos de conexión corregido:** un permiso concedido ahora deja continuar al intento BLE; un permiso ausente o un error al consultarlo detiene el flujo como denegado. La inversión lógica de 3.4.4 impedía llegar a `connectGatt()` cuando la comprobación del permiso se cumplía.
 - **Defensa BLE preventiva:** `isEnabled()` y `connectGatt()` manejan denegaciones/cambios de estado esperables. Si GATT lanza `SecurityException`/`IllegalStateException` o devuelve `null`, la app muestra un error y restablece los indicadores para permitir un nuevo intento.
+- **Protección global de callbacks BLE:** los callbacks de `BluetoothGattCallback` quedan protegidos frente a excepciones `Exception` inesperadas que escapen de su procesamiento; se registran en Logcat y se contienen para evitar que un fallo del callback cierre el proceso. Esto es una contención defensiva, no sustituye la prueba real ni identifica por sí sola la causa original.
 - **Parser BLE defendido:** los callbacks de notificación registran y descartan una excepción `Exception` del parser para que un paquete inesperado o una excepción JCA no se propague desde el callback. Es una mitigación preventiva, no una causa confirmada del cierre.
 - **Descubrimiento GATT protegido:** si `discoverServices()` lanza una excepción en la etapa posterior al MTU, el flujo entra al estado de error BLE existente en vez de dejar escapar la excepción del callback. Esto tampoco confirma que esa fuera la causa del cierre observado.
 - **Control DC:** si el adaptador de comando devolviera un `Boolean` nulo, la app responderá como envío fallido en vez de desempaquetarlo. El writer GATT ya captura excepciones Java habituales, y el toque de la tarjeta DC no invoca directamente `connectGatt()`.
 - **Consulta sin conexión:** si el analizador encuentra un grupo vacío en el historial local, registra el caso y usa la salida de respaldo existente en lugar de lanzar `NoSuchElementException`. Es un riesgo estático, no una causa confirmada del cierre.
 - **Pantalla de configuración:** puede seguir apareciendo la pantalla heredada de relay; en esta variante su estado se fuerza a apagado.
 - **Verificación estática:** se reconstruye y vuelve a decodificar el APK; se verifican paquete, versión, nombre visible, guard de permisos concedidos, estado local completo, permisos de red/Bluetooth, manejo de DC/offline, captura del parser y de `discoverServices()`, y relay fijado en `false`.
-- **Pruebas pendientes:** falta confirmar la conexión BLE en el Samsung A17 con Android 17, además de DC, «Consultar sin conexión» con historial vacío y con eventos, widgets y servicios online.
+- **Pruebas pendientes:** falta confirmar la conexión BLE con la estación AC180 en el Samsung A17, además de DC, «Consultar sin conexión» con historial vacío y con eventos, widgets y servicios online. No se ha compilado ni probado esta revisión.
 La variante mantiene la firma anterior para instalarse como actualización de `3.4.6-perpetua`; no reemplaza la app original.
 
 ## Archivos principales
@@ -39,4 +40,4 @@ export ANDROID_KEYSTORE_PASSWORD='…'
 ./build.sh
 ```
 
-El APK firmado se escribe en `dist/BluettiControl-3.4.7-perpetua.apk`. El keystore y sus contraseñas no deben añadirse al repositorio. Para actualizar una instalación previa, hace falta firmar con la misma clave privada usada para instalarla.
+El APK firmado se escribe en `dist/BluettiControl-3.4.8-perpetua.apk`. El keystore y sus contraseñas no deben añadirse al repositorio. Para actualizar una instalación previa, hace falta firmar con la misma clave privada usada para instalarla.
