@@ -1,0 +1,20 @@
+# Local signing material — never commit
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+.env
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Build outputs and downloaded toolchain
+dist/*
+!dist/.gitkeep
+work/
+tools/apktool.jar
+tools/android-build-tools/
+tools/android-sdk/
+tools/build-tools-*.zip
