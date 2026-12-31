@@ -813,13 +813,28 @@ def verify_decoded(decoded: Path) -> None:
         or not re.search(r"\bgoto\s+:\S+", offline_method[offline_marker_offset:])
     ):
         raise SystemExit("La consulta sin conexión no usa el fallback seguro ante una lista vacía")
-    offline_tail = offline_method[offline_method.find(":goto_76"):]
-    if (
-        "instance-of v4, v4, Lv1/s;" not in offline_tail
-        or "if-eqz v4, :goto_77" not in offline_tail
-        or "cmp-long v60, p7, v4" not in offline_tail
-        or "if-ltz v60, :cond_99" not in offline_tail
-    ):
+    offline_instructions = [
+        line.strip()
+        for line in offline_method.splitlines()
+        if line.strip() and not line.strip().startswith((":", ".", "#"))
+    ]
+    type_guard = any(
+        index > 0
+        and offline_instructions[index - 1] == "move-object v4, v2"
+        and (match := re.fullmatch(r"instance-of (v\d+), (v\d+), Lv1/s;", instruction))
+        and match.group(2) in {"v2", "v4"}
+        and re.fullmatch(rf"if-eqz {re.escape(match.group(1))}, :\S+", offline_instructions[index + 1])
+        and offline_instructions[index + 2] == "move-object v4, v2"
+        and offline_instructions[index + 3] == "check-cast v4, Lv1/s;"
+        for index, instruction in enumerate(offline_instructions[:-3])
+    )
+    future_time_guard = any(
+        (match := re.fullmatch(r"cmp-long (v\d+), (p7|v\d+), v4", instruction))
+        and re.fullmatch(rf"if-ltz {re.escape(match.group(1))}, :\S+", offline_instructions[index + 1])
+        and offline_instructions[index + 2] == f"sub-long v4, {match.group(2)}, v4"
+        for index, instruction in enumerate(offline_instructions[:-2])
+    )
+    if not type_guard or not future_time_guard:
         raise SystemExit("El filtro offline no descarta registros inválidos o con fecha futura")
 
     worker_path = decoded / "smali/A1/T1.smali"
