@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the 3.4.7 local-full-access variant with relay disabled and BLE safeguards."""
+"""Build the 3.4.8 local-full-access variant with guarded BLE callbacks."""
 from __future__ import annotations
 import argparse
 import re
@@ -9,8 +9,8 @@ from pathlib import Path
 
 OLD_PACKAGE = "com.daikel.bluettielite"
 NEW_PACKAGE = "com.daikel.bluettielite.perpetua"
-VERSION_CODE = "362"
-VERSION_NAME = "3.4.7-perpetua"
+VERSION_CODE = "363"
+VERSION_NAME = "3.4.8-perpetua"
 LOCAL_STATE_HEADER = ".method public final e()Ls1/d;"
 REMOTE_STATE_HEADER = ".method public final remoteState()Ls1/d;"
 REQUIRED_NETWORK_PERMISSIONS = (
@@ -411,6 +411,64 @@ def patch_ble_callback_parser(decoded: Path) -> None:
         text = text[:start] + method + text[end:]
     callback.write_text(text, encoding="utf-8")
 
+
+
+def patch_ble_callback_guards(decoded: Path) -> None:
+    """Contain unexpected exceptions escaping any BluetoothGattCallback override."""
+    callback = decoded / "smali/v1/F.smali"
+    text = callback.read_text(encoding="utf-8")
+    headers = re.findall(r"(?m)^\.method public final (on[A-Za-z0-9_]+)\([^\n]*$", text)
+    if not headers:
+        raise SystemExit("No se encontraron callbacks BLE en F.smali")
+
+    for index, name in enumerate(headers):
+        header_match = re.search(
+            rf"(?m)^\.method public final {re.escape(name)}\([^\n]*$", text
+        )
+        if not header_match:
+            raise SystemExit(f"No se pudo localizar el callback BLE {name}")
+        header = header_match.group(0)
+        start, end, method = method_span(text, header, callback)
+        if "BLE_CALLBACK_OUTER_GUARD" in method:
+            continue
+
+        locals_match = re.search(r"(?m)^    \.locals (\d+)$", method)
+        if not locals_match:
+            raise SystemExit(f"El callback BLE {name} no usa .locals")
+        local_count = int(locals_match.group(1))
+        log_tag = local_count
+        log_message = local_count + 1
+        exception_reg = local_count + 2
+        guard_id = f"ble_callback_outer_{index}"
+
+        method = method[:locals_match.start()] + (
+            f"    .locals {local_count + 3}\n\n"
+            f"    :try_start_{guard_id}\n"
+        ) + method[locals_match.end():]
+
+        end_marker = " .end method"
+        if method.count(end_marker) != 1:
+            raise SystemExit(f"Formato inesperado al proteger el callback {name}")
+        handler = f'''    :try_end_{guard_id}
+    .catch Ljava/lang/Exception; {{:try_start_{guard_id} .. :try_end_{guard_id}}} :catch_{guard_id}
+
+    :catch_{guard_id}
+    move-exception v{exception_reg}
+
+    const-string v{log_tag}, "BluettiControl"
+
+    const-string v{log_message}, "BLE callback {name} failed; exception contained"
+
+    invoke-static/range {{v{log_tag} .. v{exception_reg}}}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
+
+    return-void
+
+    # BLE_CALLBACK_OUTER_GUARD
+'''
+        method = method.replace(end_marker, handler + end_marker, 1)
+        text = text[:start] + method + text[end:]
+
+    callback.write_text(text, encoding="utf-8")
 
 def patch_ble_discovery_guard(decoded: Path) -> None:
     path = decoded / "smali/v1/H.smali"
@@ -856,6 +914,20 @@ def verify_decoded(decoded: Path) -> None:
         if ".catch Ljava/lang/Exception;" not in callback_method or "Ignoring invalid BLE payload" not in callback_method:
             raise SystemExit(f"Falta la protección ante paquetes BLE malformados en {header}")
 
+    callback_methods = re.findall(
+        r"(?ms)^\.method public final (on[A-Za-z0-9_]+)\([^\n]*?\n.*?^\.end method$",
+        callback_text,
+    )
+    if not callback_methods:
+        raise SystemExit("No se encontraron callbacks BLE para verificar")
+    for callback_method in callback_methods:
+        if (
+            "BLE_CALLBACK_OUTER_GUARD" not in callback_method
+            or ".catch Ljava/lang/Exception;" not in callback_method
+            or "exception contained" not in callback_method
+        ):
+            raise SystemExit("Un callback BLE sigue sin protección externa ante excepciones")
+
     _, _, discovery = method_span(
         h_text,
         ".method public static final a(Lv1/H;Landroid/bluetooth/BluetoothGatt;)V",
@@ -1037,6 +1109,7 @@ def main() -> None:
     patch_relay_modes(decoded)
     patch_ble_defense(decoded)
     patch_ble_callback_parser(decoded)
+    patch_ble_callback_guards(decoded)
     patch_ble_discovery_guard(decoded)
     patch_dc_nullable_result(decoded)
     patch_offline_empty_history(decoded)
