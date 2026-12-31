@@ -417,24 +417,18 @@ def patch_ble_callback_guards(decoded: Path) -> None:
     """Contain unexpected exceptions escaping any BluetoothGattCallback override."""
     callback = decoded / "smali/v1/F.smali"
     text = callback.read_text(encoding="utf-8")
-    headers = re.findall(r"(?m)^\.method public final (on[A-Za-z0-9_]+)\([^\n]*$", text)
+    headers = re.findall(r"(?m)^\.method public final on[A-Za-z0-9_]+\([^\n]*$", text)
     if not headers:
         raise SystemExit("No se encontraron callbacks BLE en F.smali")
 
-    for index, name in enumerate(headers):
-        header_match = re.search(
-            rf"(?m)^\.method public final {re.escape(name)}\([^\n]*$", text
-        )
-        if not header_match:
-            raise SystemExit(f"No se pudo localizar el callback BLE {name}")
-        header = header_match.group(0)
+    for index, header in enumerate(headers):
         start, end, method = method_span(text, header, callback)
         if "BLE_CALLBACK_OUTER_GUARD" in method:
             continue
 
         locals_match = re.search(r"(?m)^    \.locals (\d+)$", method)
         if not locals_match:
-            raise SystemExit(f"El callback BLE {name} no usa .locals")
+            raise SystemExit(f"El callback BLE no usa .locals: {header}")
         local_count = int(locals_match.group(1))
         log_tag = local_count
         log_message = local_count + 1
@@ -448,7 +442,7 @@ def patch_ble_callback_guards(decoded: Path) -> None:
 
         end_marker = " .end method"
         if method.count(end_marker) != 1:
-            raise SystemExit(f"Formato inesperado al proteger el callback {name}")
+            raise SystemExit(f"Formato inesperado al proteger el callback: {header}")
         handler = f'''    :try_end_{guard_id}
     .catch Ljava/lang/Exception; {{:try_start_{guard_id} .. :try_end_{guard_id}}} :catch_{guard_id}
 
@@ -457,7 +451,7 @@ def patch_ble_callback_guards(decoded: Path) -> None:
 
     const-string v{log_tag}, "BluettiControl"
 
-    const-string v{log_message}, "BLE callback {name} failed; exception contained"
+    const-string v{log_message}, "BLE callback failed; exception contained"
 
     invoke-static/range {{v{log_tag} .. v{exception_reg}}}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
 
@@ -469,6 +463,7 @@ def patch_ble_callback_guards(decoded: Path) -> None:
         text = text[:start] + method + text[end:]
 
     callback.write_text(text, encoding="utf-8")
+
 
 def patch_ble_discovery_guard(decoded: Path) -> None:
     path = decoded / "smali/v1/H.smali"
